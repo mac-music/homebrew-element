@@ -1,6 +1,6 @@
 cask "kushview-element" do
   version "1.2.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "3a9e0d8ba828aed74f6b1a85b21fa7195d87919f7cd826286b64cd1681598ee3"
 
   url "https://github.com/mac-music/homebrew-element/releases/download/#{version}/element-#{version}-macos-universal.zip"
   name "Kushview Element"

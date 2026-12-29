@@ -4,6 +4,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: Upstream Element tag to build (e.g. 1.2.0)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -20,28 +25,24 @@ jobs:
 
       - name: Resolve version
         id: resolve
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          version=""
-          if [[ -f Casks/kushview-element.rb ]]; then
+          version="$INPUT_VERSION"
+          if [[ -z "$version" && -f Casks/kushview-element.rb ]]; then
             version=$(sed -nE 's/^[[:space:]]*version "([^"]+)".*/\1/p' Casks/kushview-element.rb | head -n 1)
           fi
           if [[ -z "$version" ]]; then
-            echo "Casks/kushview-element.rb has no version; using the latest upstream tag"
-            version=$(git ls-remote --tags --refs https://github.com/kushview/element.git \
-              | sed 's#.*refs/tags/##' \
-              | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
-              | sort -V | tail -n 1)
+            echo "No version specified and no cask in the repository yet; skipping the distribution build."
+          else
+            echo "Building Element ${version}"
           fi
-          if [[ -z "$version" ]]; then
-            echo "::error::Unable to determine which Element version to build"
-            exit 1
-          fi
-          echo "Building Element ${version}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build distribution (${{ needs.version.outputs.version }})
     needs: version
+    if: needs.version.outputs.version != ''
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.version.outputs.version }}

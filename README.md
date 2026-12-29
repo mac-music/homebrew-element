@@ -26,7 +26,7 @@ Homebrew's main cask repository already has an `element` cask for the Matrix col
 Versioned casks are kept for already published releases, so any built version can be installed explicitly:
 
 ```sh
-brew install --cask mac-music/element/kushview-element@0.46.3
+brew install --cask mac-music/element/kushview-element@1.2.0
 ```
 
 ## Upgrading

@@ -11,23 +11,23 @@ Kushview does not publish macOS binaries for every release, so this repository b
 ## Repository layout
 
 - `Casks/kushview-element.rb` — main cask, always points at the latest published version.
-- `Casks/kushview-element@<version>.rb` — versioned cask for installing an arbitrary released version (e.g. `kushview-element@0.46.3`).
+- `Casks/kushview-element@<version>.rb` — versioned cask for installing an arbitrary released version (e.g. `kushview-element@1.2.0`).
 - `scripts/build-macos.sh` — builds Element from an upstream tag and packages the macOS disk image (used locally and by CI).
 - `.github/workflows/build.yml` — reusable workflow that runs the build script and uploads the disk image as a workflow artifact.
-- `.github/workflows/ci.yml` — pull-request workflow; builds the distribution for the version in `Casks/kushview-element.rb` (or the latest upstream tag when no cask exists yet).
+- `.github/workflows/ci.yml` — pull-request workflow; builds the distribution for the version in `Casks/kushview-element.rb` (skips the build when no cask exists yet; `workflow_dispatch` accepts a `version` input).
 - `.github/workflows/release.yml` — tag workflow; builds the distribution for the pushed tag and publishes it as a GitHub Release asset.
 - `README.md` — user-facing documentation.
 
 ## Process
 
 1. **Fetch upstream sources.** Check out `https://github.com/kushview/element` at the target tag, including submodules (e.g. `git clone --depth 1 --branch <tag> --recursive`).
-2. **Build and publish.** A GitHub Actions workflow builds the macOS distribution for that tag and uploads it as an asset of a GitHub Release in this repository, named `Element-<version>-macOS.dmg`. The release tag matches the upstream tag (e.g. `0.46.3`).
+2. **Build and publish.** A GitHub Actions workflow builds the macOS distribution for that tag and uploads it as an asset of a GitHub Release in this repository, named `Element-<version>-macOS.dmg`. The release tag matches the upstream tag (e.g. `1.2.0`).
 3. **Update the latest cask.** `Casks/kushview-element.rb` points at the newest published release: `version` is the upstream version, `url` is the release asset, and `sha256` is its checksum.
 4. **Maintain versioned casks.** Every built version gets a `Casks/kushview-element@<version>.rb` that points at the corresponding release asset, so users can install any specific version.
 
 ## Version rollout
 
-Versions are processed one at a time in ascending order: start with the oldest supported tag `0.46.3` and work up to the newest upstream tag. Each new version is published through its own merge request, and each version is built, published and cask-ed on its own so it can be verified independently.
+Versions are processed one at a time in ascending order. The oldest supported tag is currently `1.2.0`; newer upstream tags are added as they are released. Each new version is published through its own merge request, and each version is built, published and cask-ed on its own so it can be verified independently.
 
 For each version:
 
@@ -38,10 +38,11 @@ For each version:
 
 ## Git workflow
 
+- **Agents make edits in the working tree only.** Do not commit, push, or open/merge MRs unless the user explicitly asks for it ("only on command").
 - **Every change goes through a merge request (MR / pull request)** against `main`. Never commit or push directly to `main`.
 - Keep one logical change per MR — for example, each new version is rolled out in its own MR, and workflow changes go in a separate MR.
 - **Commit messages follow Conventional Commits and must be a single line**: subject only, no body, no details, no footers.
   - `feat: add macos release build workflow`
-  - `feat(cask): add kushview-element@0.46.3`
-  - `fix(cask): correct sha256 for kushview-element@0.46.4`
+  - `feat(cask): add kushview-element@1.2.0`
+  - `fix(cask): correct sha256 for kushview-element@1.2.0`
 - MR titles follow the same Conventional Commits format.

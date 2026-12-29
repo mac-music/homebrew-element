@@ -57,6 +57,20 @@ export ZERO_AR_DATE=1
 
 if [[ -f "$SRC_DIR/CMakeLists.txt" ]]; then
   log "Configuring CMake (archs: ${OSX_ARCHS}, deployment target: ${OSX_DEPLOYMENT_TARGET})"
+  # Locally, Boost headers often live in a shared include directory that may also
+  # contain an incompatible system Lua; expose only boost/ to the compiler.
+  # On CI, BOOST_ROOT is provided by the workflow and the original path is kept.
+  CMAKE_BOOST_ARGS=()
+  if [[ -z "${BOOST_ROOT:-}" ]]; then
+    for d in /opt/homebrew/include /usr/local/include; do
+      if [[ -d "$d/boost" ]]; then
+        mkdir -p "$WORK_DIR/boost-include"
+        ln -s "$d/boost" "$WORK_DIR/boost-include/boost"
+        CMAKE_BOOST_ARGS=(-DBoost_INCLUDE_DIR="$WORK_DIR/boost-include" -DBOOST_INCLUDEDIR="$WORK_DIR/boost-include")
+        break
+      fi
+    done
+  fi
   # ELEMENT_ENABLE_UPDATER=OFF: updates are handled by Homebrew, not Sparkle.
   # ELEMENT_BUILD_PLUGINS=OFF: this tap ships the standalone application only.
   cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G Ninja \
@@ -66,7 +80,8 @@ if [[ -f "$SRC_DIR/CMakeLists.txt" ]]; then
     -DELEMENT_ENABLE_UPDATER=OFF \
     -DELEMENT_BUILD_PLUGINS=OFF \
     -DELEMENT_BUILD_TESTS=OFF \
-    -DBoost_NO_BOOST_CMAKE=ON
+    -DBoost_NO_BOOST_CMAKE=ON \
+    ${CMAKE_BOOST_ARGS[@]+"${CMAKE_BOOST_ARGS[@]}"}
 
   log "Building"
   cmake --build "$BUILD_DIR" --config Release --parallel

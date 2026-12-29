@@ -1,0 +1,81 @@
+name: Build macOS distribution
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Upstream Element tag to build (e.g. 1.2.0)
+        required: true
+        type: string
+    outputs:
+      artifact-name:
+        description: Name of the uploaded workflow artifact
+        value: ${{ jobs.build.outputs.artifact-name }}
+      dmg-name:
+        description: File name of the generated disk image
+        value: ${{ jobs.build.outputs.dmg-name }}
+      sha256:
+        description: SHA-256 checksum of the generated disk image
+        value: ${{ jobs.build.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS distribution
+    runs-on: macos-latest
+    outputs:
+      artifact-name: ${{ steps.package.outputs.artifact-name }}
+      dmg-name: ${{ steps.package.outputs.dmg-name }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: brew install cmake ninja
+
+      - name: Install Boost
+        id: install-boost
+        uses: MarkusJx/install-boost@v2.4.5
+        with:
+          boost_version: 1.83.0
+          platform_version: 11
+          toolset: clang
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: macos-${{ inputs.version }}
+          restore-keys: macos-
+
+      - name: Build distribution
+        id: package
+        env:
+          VERSION: ${{ inputs.version }}
+          BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT }}
+        run: ./scripts/build-macos.sh "$VERSION" dist
+
+      - name: Upload disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact-name }}
+          path: dist/${{ steps.package.outputs.dmg-name }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Write summary
+        env:
+          VERSION: ${{ inputs.version }}
+          DMG: ${{ steps.package.outputs.dmg-name }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+        run: |
+          {
+            echo "### Element ${VERSION} macOS distribution"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Disk image | \`${DMG}\` |"
+            echo "| SHA-256 | \`${SHA256}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

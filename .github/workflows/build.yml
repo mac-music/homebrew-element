@@ -1,0 +1,109 @@
+name: Build macOS distribution
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Upstream Element tag to build (e.g. 1.2.0)
+        required: true
+        type: string
+    outputs:
+      artifact-name:
+        description: Name of the uploaded workflow artifact
+        value: ${{ jobs.build.outputs.artifact-name }}
+      archive-name:
+        description: File name of the generated archive
+        value: ${{ jobs.build.outputs.archive-name }}
+      sha256:
+        description: SHA-256 checksum of the generated archive
+        value: ${{ jobs.build.outputs.sha256 }}
+      package-ref:
+        description: GitHub Packages reference of the published archive
+        value: ${{ jobs.build.outputs.package-ref }}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: macOS archive
+    runs-on: macos-26
+    outputs:
+      artifact-name: ${{ steps.package.outputs.artifact-name }}
+      archive-name: ${{ steps.package.outputs.archive-name }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      package-ref: ${{ steps.publish.outputs.package-ref }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: brew install cmake ninja
+
+      - name: Install Boost
+        id: install-boost
+        uses: MarkusJx/install-boost@v2.4.5
+        with:
+          boost_version: 1.83.0
+          platform_version: 11
+          toolset: clang
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: macos-${{ inputs.version }}
+          restore-keys: macos-
+
+      - name: Build distribution
+        id: package
+        env:
+          VERSION: ${{ inputs.version }}
+          BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT }}
+        run: ./scripts/build-macos.sh "$VERSION" dist
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact-name }}
+          path: dist/${{ steps.package.outputs.archive-name }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Set up ORAS
+        uses: oras-project/setup-oras@v2.0.5
+        with:
+          version: 1.5.0
+
+      - name: Publish archive to GitHub Packages
+        id: publish
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCHIVE: ${{ steps.package.outputs.archive-name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          ref="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):${VERSION}"
+          echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin >/dev/null
+          (
+            cd dist
+            oras push --artifact-type application/vnd.element.distribution \
+              "$ref" "${ARCHIVE}:application/zip"
+          )
+          echo "package-ref=${ref}" >> "$GITHUB_OUTPUT"
+
+      - name: Write summary
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCHIVE: ${{ steps.package.outputs.archive-name }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          PACKAGE_REF: ${{ steps.publish.outputs.package-ref }}
+        run: |
+          {
+            echo "### Element ${VERSION} macOS universal archive"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Archive | \`${ARCHIVE}\` |"
+            echo "| SHA-256 | \`${SHA256}\` |"
+            echo "| Package | \`${PACKAGE_REF}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

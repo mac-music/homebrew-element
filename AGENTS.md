@@ -39,6 +39,35 @@ For each version:
 4. Verify the casks (e.g. `brew audit --cask` / `brew style`, and a local install from the tap where possible).
 5. Merge the MR, then push the version tag; the tag workflow verifies the checksum and publishes the prebuilt archive to Releases without rebuilding.
 
+## Publishing guard and recovery
+
+`build.yml` skips publishing to GitHub Packages when a GitHub Release for the version already exists (checked via `gh api repos/<owner>/<repo>/releases/tags/<version>`). This prevents PR/workflow runs for an already released version from overwriting `ghcr.io/mac-music/homebrew-element:<version>`. Before a release exists, every build freely overwrites the package, so a broken MR build is fixed by rebuilding.
+
+If a published version needs to be rebuilt or repaired after its Release exists:
+
+1. Produce an archive whose SHA-256 matches the cask (e.g. from the CI artifact of a rebuild, or by running `scripts/build-macos.sh` on the same runner image).
+2. Republish the package manually with a PAT that has package write access:
+
+   ```sh
+   oras login ghcr.io -u <github-user> --password-stdin
+   cd <dir-with-archive>
+   oras push --artifact-type application/vnd.element.distribution \
+     ghcr.io/mac-music/homebrew-element:<version> \
+     element-<version>-macos-universal.zip:application/zip
+   ```
+
+3. Update the Release asset, then re-run the Release workflow for the tag (or re-push the tag):
+
+   ```sh
+   gh release upload <version> element-<version>-macos-universal.zip --clobber
+   ```
+
+4. If the checksum changes, update both casks in a separate MR; the Release workflow refuses assets whose SHA-256 does not match the cask.
+
+Deleting the GitHub Release (the tag may remain) also makes the guard allow package publishing again.
+
+A future refinement is a `force_publish` input on `workflow_dispatch` (plus a `version` input on the Release workflow); until then use the manual steps above.
+
 ## Git workflow
 
 - **Agents make edits in the working tree only.** Do not commit, push, or open/merge MRs unless the user explicitly asks for it ("only on command").

@@ -6,14 +6,14 @@ Guidance for AI agents and contributors working in this repository.
 
 `homebrew-element` is the `mac-music/element` Homebrew tap with casks for [Kushview Element](https://github.com/kushview/element) — a modular audio plugin host (VST/VST3/AU/LV2/CLAP) for macOS.
 
-Kushview does not publish macOS binaries for every release, so this repository builds them from source and hosts the resulting disk images as GitHub Releases. The casks in this tap install those release assets.
+Kushview does not publish macOS binaries for every release, so this repository builds them from source and hosts the resulting archives as GitHub Releases. The casks in this tap install those release assets.
 
 ## Repository layout
 
 - `Casks/kushview-element.rb` — main cask, always points at the latest published version.
 - `Casks/kushview-element@<version>.rb` — versioned cask for installing an arbitrary released version (e.g. `kushview-element@1.2.0`).
-- `scripts/build-macos.sh` — builds Element from an upstream tag and packages the macOS disk image (used locally and by CI).
-- `.github/workflows/build.yml` — reusable workflow that runs the build script and uploads the disk image as a workflow artifact.
+- `scripts/build-macos.sh` — builds Element from an upstream tag and packages the macOS archive (used locally and by CI).
+- `.github/workflows/build.yml` — reusable workflow that runs the build script and uploads the archive as a workflow artifact.
 - `.github/workflows/ci.yml` — pull-request workflow; builds the distribution for the version in `Casks/kushview-element.rb` (skips the build when no cask exists yet; `workflow_dispatch` accepts a `version` input).
 - `.github/workflows/release.yml` — tag workflow; builds the distribution for the pushed tag and publishes it as a GitHub Release asset.
 - `README.md` — user-facing documentation.
@@ -21,13 +21,15 @@ Kushview does not publish macOS binaries for every release, so this repository b
 ## Process
 
 1. **Fetch upstream sources.** Check out `https://github.com/kushview/element` at the target tag, including submodules (e.g. `git clone --depth 1 --branch <tag> --recursive`).
-2. **Build and publish.** A GitHub Actions workflow builds the macOS distribution for that tag and uploads it as an asset of a GitHub Release in this repository, named `Element-<version>-macOS.dmg`. The release tag matches the upstream tag (e.g. `1.2.0`).
+2. **Build and publish.** A GitHub Actions workflow builds the universal macOS distribution (arm64 + x86_64) for that tag and uploads it as an asset of a GitHub Release in this repository, named `element-<version>-macos-universal.zip`. The release tag matches the upstream tag (e.g. `1.2.0`).
 3. **Update the latest cask.** `Casks/kushview-element.rb` points at the newest published release: `version` is the upstream version, `url` is the release asset, and `sha256` is its checksum.
 4. **Maintain versioned casks.** Every built version gets a `Casks/kushview-element@<version>.rb` that points at the corresponding release asset, so users can install any specific version.
 
 ## Version rollout
 
 Versions are processed one at a time in ascending order. The oldest supported tag is currently `1.2.0`; newer upstream tags are added as they are released. Each new version is published through its own merge request, and each version is built, published and cask-ed on its own so it can be verified independently.
+
+Builds are reproducible: the same version built on the same GitHub runner image yields an identical archive and SHA-256. The cask checksum can therefore be taken from the MR build before the tag is pushed; the tag workflow verifies it and fails on a mismatch.
 
 For each version:
 

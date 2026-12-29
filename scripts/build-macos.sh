@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 #
-# Build a macOS disk image of Kushview Element from upstream sources.
+# Build a macOS archive of Kushview Element from upstream sources.
 #
 # Usage: scripts/build-macos.sh <version> [output-dir]
 #
 # <version> is an upstream git tag (https://github.com/kushview/element).
-# The disk image is written to <output-dir>/Element-<version>-macOS.dmg.
-# When GITHUB_OUTPUT is set, dmg-name, artifact-name and sha256 are appended
-# as step outputs for the GitHub Actions workflows.
+# The archive is written to <output-dir>/element-<version>-macos-universal.zip.
+#
+# Builds are reproducible: the build directory is fixed (so absolute source
+# paths embedded in the binary are stable), compiler date/time macros are
+# pinned to the upstream tag's commit date, and the archive metadata is
+# normalized. Rebuilding the same version on the same runner image therefore
+# produces an identical SHA-256 checksum.
+#
+# When GITHUB_OUTPUT is set, archive-name, artifact-name and sha256 are
+# appended as step outputs for the GitHub Actions workflows.
 
 set -euo pipefail
 
@@ -20,24 +27,33 @@ VERSION="$1"
 OUT_DIR="${2:-dist}"
 UPSTREAM_REPO="${ELEMENT_UPSTREAM_REPO:-https://github.com/kushview/element.git}"
 APP_NAME="Element.app"
-DMG_NAME="Element-${VERSION}-macOS.dmg"
-ARTIFACT_NAME="Element-${VERSION}-macOS"
+ARCHIVE_NAME="element-${VERSION}-macos-universal.zip"
+ARTIFACT_NAME="element-${VERSION}-macos-universal"
 OSX_ARCHS="${ELEMENT_OSX_ARCHS:-arm64;x86_64}"
 OSX_DEPLOYMENT_TARGET="${ELEMENT_OSX_DEPLOYMENT_TARGET:-11.0}"
 
-WORK_DIR="${ELEMENT_WORK_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/element-build.XXXXXX")}"
+# Keep the build directory fixed: the absolute source path ends up in the
+# binary (e.g. in template type names), so it must not change between builds.
+WORK_DIR="${ELEMENT_WORK_DIR:-$PWD/.build/element}"
 SRC_DIR="$WORK_DIR/src"
 BUILD_DIR="$WORK_DIR/build"
 STAGE_DIR="$WORK_DIR/stage"
-DMG_STAGE_DIR="$WORK_DIR/dmg"
 
 log() { echo "==> $*"; }
 die() { echo "error: $*" >&2; exit 1; }
+
+rm -rf "$WORK_DIR"
+mkdir -p "$WORK_DIR"
 
 log "Fetching kushview/element ${VERSION}"
 git clone --depth 1 --branch "$VERSION" \
   --recurse-submodules --shallow-submodules \
   "$UPSTREAM_REPO" "$SRC_DIR"
+
+# Pin compile-time dates and archive member timestamps for reproducibility.
+SOURCE_DATE_EPOCH="$(git -C "$SRC_DIR" log -1 --format=%ct)"
+export SOURCE_DATE_EPOCH
+export ZERO_AR_DATE=1
 
 if [[ -f "$SRC_DIR/CMakeLists.txt" ]]; then
   log "Configuring CMake (archs: ${OSX_ARCHS}, deployment target: ${OSX_DEPLOYMENT_TARGET})"
@@ -49,7 +65,8 @@ if [[ -f "$SRC_DIR/CMakeLists.txt" ]]; then
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$OSX_DEPLOYMENT_TARGET" \
     -DELEMENT_ENABLE_UPDATER=OFF \
     -DELEMENT_BUILD_PLUGINS=OFF \
-    -DELEMENT_BUILD_TESTS=OFF
+    -DELEMENT_BUILD_TESTS=OFF \
+    -DBoost_NO_BOOST_CMAKE=ON
 
   log "Building"
   cmake --build "$BUILD_DIR" --config Release --parallel
@@ -77,25 +94,67 @@ log "Signing (ad-hoc)"
 codesign --force --deep --sign - "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH"
 
-log "Creating $DMG_NAME"
-mkdir -p "$OUT_DIR" "$DMG_STAGE_DIR"
-rm -f "$OUT_DIR/$DMG_NAME"
-cp -R "$APP_PATH" "$DMG_STAGE_DIR/"
-ln -s /Applications "$DMG_STAGE_DIR/Applications"
-hdiutil create \
-  -volname "Element ${VERSION}" \
-  -srcfolder "$DMG_STAGE_DIR" \
-  -ov -format UDZO \
-  "$OUT_DIR/$DMG_NAME" >/dev/null
+log "Creating $ARCHIVE_NAME"
+mkdir -p "$OUT_DIR"
+rm -f "$OUT_DIR/$ARCHIVE_NAME"
+python3 - "$APP_PATH" "$OUT_DIR/$ARCHIVE_NAME" <<'PY'
+import os
+import stat
+import sys
+import zipfile
 
-SHA256=$(shasum -a 256 "$OUT_DIR/$DMG_NAME" | awk '{print $1}')
+app_path = sys.argv[1].rstrip("/")
+out_path = sys.argv[2]
+root = os.path.dirname(app_path)
+fixed_date = (2020, 1, 1, 0, 0, 0)
 
-log "Disk image: $OUT_DIR/$DMG_NAME"
-log "SHA-256:    $SHA256"
+
+def zip_info(arcname, mode):
+    info = zipfile.ZipInfo(arcname, date_time=fixed_date)
+    info.create_system = 3  # Unix
+    info.external_attr = mode << 16
+    if stat.S_ISDIR(mode):
+        info.external_attr |= 0x10
+        info.compress_type = zipfile.ZIP_STORED
+    else:
+        info.compress_type = zipfile.ZIP_DEFLATED
+    return info
+
+
+def entries(rel):
+    full = os.path.join(root, rel)
+    st = os.lstat(full)
+    if stat.S_ISDIR(st.st_mode):
+        yield rel + "/", full, stat.S_IFDIR | 0o755
+        for name in sorted(os.listdir(full)):
+            yield from entries(os.path.join(rel, name))
+    elif stat.S_ISLNK(st.st_mode):
+        yield rel, full, stat.S_IFLNK | 0o777
+    else:
+        mode = 0o755 if st.st_mode & 0o111 else 0o644
+        yield rel, full, stat.S_IFREG | mode
+
+
+with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for arcname, full, mode in entries(os.path.basename(app_path)):
+        if stat.S_ISDIR(mode):
+            data = b""
+        elif stat.S_ISLNK(mode):
+            data = os.readlink(full).encode()
+        else:
+            with open(full, "rb") as f:
+                data = f.read()
+        zf.writestr(zip_info(arcname, mode), data)
+PY
+
+SHA256=$(shasum -a 256 "$OUT_DIR/$ARCHIVE_NAME" | awk '{print $1}')
+
+log "Archive: $OUT_DIR/$ARCHIVE_NAME"
+log "SHA-256: $SHA256"
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   {
-    echo "dmg-name=${DMG_NAME}"
+    echo "archive-name=${ARCHIVE_NAME}"
     echo "artifact-name=${ARTIFACT_NAME}"
     echo "sha256=${SHA256}"
   } >> "$GITHUB_OUTPUT"

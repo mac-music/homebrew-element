@@ -11,11 +11,11 @@ on:
       artifact-name:
         description: Name of the uploaded workflow artifact
         value: ${{ jobs.build.outputs.artifact-name }}
-      dmg-name:
-        description: File name of the generated disk image
-        value: ${{ jobs.build.outputs.dmg-name }}
+      archive-name:
+        description: File name of the generated archive
+        value: ${{ jobs.build.outputs.archive-name }}
       sha256:
-        description: SHA-256 checksum of the generated disk image
+        description: SHA-256 checksum of the generated archive
         value: ${{ jobs.build.outputs.sha256 }}
 
 permissions:
@@ -23,11 +23,11 @@ permissions:
 
 jobs:
   build:
-    name: macOS distribution
-    runs-on: macos-latest
+    name: macOS archive
+    runs-on: macos-26
     outputs:
       artifact-name: ${{ steps.package.outputs.artifact-name }}
-      dmg-name: ${{ steps.package.outputs.dmg-name }}
+      archive-name: ${{ steps.package.outputs.archive-name }}
       sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - name: Check out repository
@@ -57,25 +57,25 @@ jobs:
           BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT }}
         run: ./scripts/build-macos.sh "$VERSION" dist
 
-      - name: Upload disk image
+      - name: Upload archive
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.artifact-name }}
-          path: dist/${{ steps.package.outputs.dmg-name }}
+          path: dist/${{ steps.package.outputs.archive-name }}
           if-no-files-found: error
           retention-days: 7
 
       - name: Write summary
         env:
           VERSION: ${{ inputs.version }}
-          DMG: ${{ steps.package.outputs.dmg-name }}
+          ARCHIVE: ${{ steps.package.outputs.archive-name }}
           SHA256: ${{ steps.package.outputs.sha256 }}
         run: |
           {
-            echo "### Element ${VERSION} macOS distribution"
+            echo "### Element ${VERSION} macOS universal archive"
             echo
             echo "| | |"
             echo "|---|---|"
-            echo "| Disk image | \`${DMG}\` |"
+            echo "| Archive | \`${ARCHIVE}\` |"
             echo "| SHA-256 | \`${SHA256}\` |"
           } >> "$GITHUB_STEP_SUMMARY"

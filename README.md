@@ -44,6 +44,6 @@ brew untap mac-music/element   # optional: removes the tap as well
 
 ## How the cask is maintained
 
-Kushview does not publish macOS binaries for every release, so this repository builds them from the upstream sources at the release tag via GitHub Actions and publishes the resulting disk image as a GitHub Release asset (`Element-<version>-macOS.dmg`). The cask (`Casks/kushview-element.rb`) downloads that release asset, verifies its SHA-256 checksum, and installs `Element.app` into `/Applications`.
+Kushview does not publish macOS binaries for every release, so this repository builds them from the upstream sources at the release tag via GitHub Actions and publishes the resulting universal (arm64 + x86_64) archive as a GitHub Release asset (`element-<version>-macos-universal.zip`). Builds are reproducible, so the archive checksum is stable across rebuilds on the same runner image. The cask (`Casks/kushview-element.rb`) downloads that release asset, verifies its SHA-256 checksum, and installs `Element.app` into `/Applications`.
 
-When a new Element version is released, it is built and published to Releases, and the cask's `version`, `url` and `sha256` are updated to point at the new disk image. Versioned casks (`kushview-element@<version>`) are kept for every built release so any specific version can be installed.
+When a new Element version is released, it is built and published to Releases, and the cask's `version`, `url` and `sha256` are updated to point at the new archive. Versioned casks (`kushview-element@<version>`) are kept for every built release so any specific version can be installed.

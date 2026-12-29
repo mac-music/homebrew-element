@@ -22,7 +22,28 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download disk image
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify checksum against cask
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          cask="Casks/kushview-element@${TAG}.rb"
+          [[ -f "$cask" ]] || cask="Casks/kushview-element.rb"
+          if [[ ! -f "$cask" ]]; then
+            echo "::error::No cask found for ${TAG}"
+            exit 1
+          fi
+          expected=$(sed -nE 's/^[[:space:]]*sha256 "([0-9a-f]{64})".*/\1/p' "$cask" | head -n 1)
+          if [[ "$expected" != "$SHA256" ]]; then
+            echo "::error::Checksum mismatch: built ${SHA256}, ${cask} expects ${expected:-<missing>}"
+            exit 1
+          fi
+          echo "Checksum matches ${cask}"
+
+      - name: Download archive
         uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build.outputs.artifact-name }}
@@ -32,23 +53,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          DMG: ${{ needs.build.outputs.dmg-name }}
+          ARCHIVE: ${{ needs.build.outputs.archive-name }}
           SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
           cat > release-notes.md <<EOF
-          macOS disk image for Element ${TAG}, built from source at [kushview/element@${TAG}](https://github.com/kushview/element/tree/${TAG}).
+          macOS universal archive (arm64 + x86_64) for Element ${TAG}, built from source at [kushview/element@${TAG}](https://github.com/kushview/element/tree/${TAG}).
 
           **SHA-256:** \`${SHA256}\`
           EOF
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "dist/$DMG" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "dist/$ARCHIVE" --repo "$GITHUB_REPOSITORY" --clobber
           else
             prerelease_args=()
             if [[ "$TAG" =~ [0-9](a|b|rc)[0-9] ]]; then
               prerelease_args+=(--prerelease)
             fi
-            gh release create "$TAG" "dist/$DMG" \
+            gh release create "$TAG" "dist/$ARCHIVE" \
               --repo "$GITHUB_REPOSITORY" \
               --verify-tag \
               --title "Element ${TAG}" \
